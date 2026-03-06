@@ -24,3 +24,16 @@ def build_send_init_data() -> bytes:
     qctl = ord("#")       # control quote
 
     return bytes([maxl, timeo, npad, padc, eol, qctl])
+
+def debug_log(enabled: bool, message: str) -> None:
+    if enabled:
+        print(message)
+
+def build_minimal_hp_ascii_program() -> bytes:
+    lines = [
+        "%%HP: ;",
+        ":: 1 2 + ;",
+        "",
+    ]
+    text = "\r\n".join(lines)
+    return text.encode("ascii")

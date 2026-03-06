@@ -1,5 +1,9 @@
+from pathlib import Path
+
 from utils.constants import (
     DEFAULT_RETRIES,
+    DEFAULT_NEGOTIATED_MAXL,
+    KERMIT_NON_DATA_OVERHEAD,
     PKT_SEND_INIT,
     PKT_ACK,
     PKT_NAK,
@@ -8,39 +12,73 @@ from utils.constants import (
     PKT_EOF,
     PKT_BREAK,
 )
-from utils.utils import build_send_init_data
+from utils.utils import build_send_init_data, debug_log
+from utils.exceptions import (
+    KermitNakError,
+    KermitProtocolError,
+    KermitSequenceError,
+    KermitRemoteError,
+)
 from hp50g.packet import KermitPacket
 
 
 class KermitSession:
-    def __init__(self, transport, retries: int = DEFAULT_RETRIES) -> None:
+    def __init__(self, transport, retries: int = DEFAULT_RETRIES, debug: bool = False) -> None:
         self.transport = transport
         self.retries = retries
+        self.debug = debug
         self.seq = 0
-        self.negotiated = {}
+        self.negotiated: dict = {}
+        self.initialized = False
 
     def next_seq(self) -> int:
         current = self.seq
         self.seq = (self.seq + 1) % 64
         return current
 
+    def negotiated_maxl(self) -> int:
+        return self.negotiated.get("maxl", DEFAULT_NEGOTIATED_MAXL)
+
+    def max_data_size(self) -> int:
+        """
+        MAXL covers LEN..CHECK, so DATA capacity is:
+            MAXL - (SEQ + TYPE + CHECK)
+            MAXL - 3
+        """
+        maxl = self.negotiated_maxl()
+        usable = maxl - KERMIT_NON_DATA_OVERHEAD
+
+        if usable <= 0:
+            raise KermitProtocolError(
+                f"Negotiated MAXL is invalid for data packets: {maxl}"
+            )
+
+        return usable
+
+    def chunk_data(self, data: bytes) -> list[bytes]:
+        chunk_size = self.max_data_size()
+        return [data[i:i + chunk_size] for i in range(0, len(data), chunk_size)]
+
     def _send_and_expect_ack(self, packet: KermitPacket) -> KermitPacket:
         last_error = None
 
         for attempt in range(1, self.retries + 1):
             try:
-                print(
-                    f"[DEBUG] TX: seq={packet.seq} type={packet.ptype} data={packet.data.hex()}"
+                debug_log(
+                    self.debug,
+                    f"[DEBUG] TX: seq={packet.seq} type={packet.ptype} data={packet.data.hex()}",
                 )
-                self.transport.send_packet(packet)
 
+                self.transport.send_packet(packet)
                 response = self.transport.read_packet()
-                print(
-                    f"[DEBUG] RX: seq={response.seq} type={response.ptype} data={response.data.hex()}"
+
+                debug_log(
+                    self.debug,
+                    f"[DEBUG] RX: seq={response.seq} type={response.ptype} data={response.data.hex()}",
                 )
 
                 if response.seq != packet.seq:
-                    raise RuntimeError(
+                    raise KermitSequenceError(
                         f"Sequence mismatch: sent={packet.seq}, recv={response.seq}"
                     )
 
@@ -48,18 +86,34 @@ class KermitSession:
                     return response
 
                 if response.ptype == PKT_NAK:
-                    raise RuntimeError("Received NAK")
+                    raise KermitNakError(
+                        message=f"Received NAK for seq={packet.seq} type={packet.ptype}",
+                        seq=packet.seq,
+                        ptype=packet.ptype,
+                    )
 
-                raise RuntimeError(f"Expected ACK, got {response.ptype}")
+                if response.ptype == "E":
+                    message = response.data.decode("ascii", errors="replace")
+                    raise KermitRemoteError(
+                        f"Remote error for seq={packet.seq} type={packet.ptype}: {message}"
+                    )
 
+                raise KermitProtocolError(
+                    f"Expected ACK, got packet type '{response.ptype}'"
+                )
+
+            except KermitNakError:
+                raise
             except Exception as exc:
                 last_error = exc
-                print(f"[WARN] attempt {attempt} failed: {exc}")
+                debug_log(self.debug, f"[WARN] attempt {attempt} failed: {exc}")
 
-        raise RuntimeError(f"Failed after {self.retries} attempts: {last_error}")
+        raise KermitProtocolError(
+            f"Failed after {self.retries} attempts: {last_error}"
+        )
 
     def parse_send_init_ack(self, data: bytes) -> dict:
-        parsed = {}
+        parsed: dict = {}
 
         if len(data) > 0:
             parsed["maxl"] = data[0] - 32
@@ -90,7 +144,12 @@ class KermitSession:
         )
         response = self._send_and_expect_ack(packet)
         self.negotiated = self.parse_send_init_ack(response.data)
+        self.initialized = True
         return response
+
+    def ensure_initialized(self) -> None:
+        if not self.initialized:
+            self.send_init()
 
     def send_file_header(self, remote_name: str) -> KermitPacket:
         payload = remote_name.encode("ascii")
@@ -102,6 +161,11 @@ class KermitSession:
         return self._send_and_expect_ack(packet)
 
     def send_data(self, chunk: bytes) -> KermitPacket:
+        if len(chunk) > self.max_data_size():
+            raise KermitProtocolError(
+                f"Data chunk too large: {len(chunk)} > {self.max_data_size()}"
+            )
+
         packet = KermitPacket(
             seq=self.next_seq(),
             ptype=PKT_DATA,
@@ -125,11 +189,110 @@ class KermitSession:
         )
         return self._send_and_expect_ack(packet)
 
+    def upload_bytes(
+        self,
+        remote_name: str,
+        data: bytes,
+        auto_init: bool = True,
+        show_progress: bool = True,
+    ) -> None:
+        """
+        Upload an in-memory byte buffer as a remote file/object payload.
+
+        This validates the protocol path for multi-packet transfers.
+        It does not guarantee that arbitrary bytes are a semantically valid HP50g object.
+        """
+        if not remote_name:
+            raise KermitProtocolError("remote_name must not be empty")
+
+        try:
+            remote_name.encode("ascii")
+        except UnicodeEncodeError as exc:
+            raise KermitProtocolError(
+                "remote_name must contain ASCII characters only"
+            ) from exc
+
+        if auto_init:
+            self.ensure_initialized()
+
+        chunks = self.chunk_data(data)
+
+        print("\n=== UPLOAD START ===")
+        print(f"[INFO] Remote name      : {remote_name}")
+        print(f"[INFO] Total bytes      : {len(data)}")
+        print(f"[INFO] Negotiated MAXL  : {self.negotiated_maxl()}")
+        print(f"[INFO] Data chunk size  : {self.max_data_size()}")
+        print(f"[INFO] Number of chunks : {len(chunks)}")
+
+        print("\n=== STEP 1: FILE HEADER ===")
+        fh_resp = self.send_file_header(remote_name)
+        print(f"[INFO] File Header ACK: seq={fh_resp.seq}")
+
+        print("\n=== STEP 2: DATA PACKETS ===")
+        sent = 0
+        total = len(data)
+
+        if total == 0:
+            print("[INFO] Empty payload: no DATA packets will be sent")
+        else:
+            for index, chunk in enumerate(chunks, start=1):
+                resp = self.send_data(chunk)
+                sent += len(chunk)
+
+                if show_progress:
+                    print(
+                        f"[INFO] DATA ACK: seq={resp.seq} "
+                        f"chunk={index}/{len(chunks)} "
+                        f"bytes={len(chunk)} "
+                        f"sent={sent}/{total}"
+                    )
+
+        print("\n=== STEP 3: EOF ===")
+        eof_resp = self.send_eof()
+        print(f"[INFO] EOF ACK: seq={eof_resp.seq}")
+
+        print("\n=== STEP 4: BREAK ===")
+        brk_resp = self.send_break()
+        print(f"[INFO] Break ACK: seq={brk_resp.seq}")
+
+        print("\n=== UPLOAD FINISHED ===")
+
+    def upload_file(
+        self,
+        local_path: str,
+        remote_name: str | None = None,
+        auto_init: bool = True,
+        show_progress: bool = True,
+    ) -> None:
+        """
+        Upload a local file using chunked DATA packets.
+        """
+        path = Path(local_path)
+
+        if not path.exists():
+            raise KermitProtocolError(f"Local file does not exist: {path}")
+
+        if not path.is_file():
+            raise KermitProtocolError(f"Local path is not a file: {path}")
+
+        data = path.read_bytes()
+
+        if remote_name is None:
+            remote_name = path.name
+
+        self.upload_bytes(
+            remote_name=remote_name,
+            data=data,
+            auto_init=auto_init,
+            show_progress=show_progress,
+        )
+
     def send_small_test_file(self, remote_name: str = "TEST", payload: bytes = b"HELLO") -> None:
         print("\n=== STEP 1: SEND-INIT ===")
         init_resp = self.send_init()
         print(f"[INFO] Send-Init ACK: seq={init_resp.seq} data={init_resp.data.hex()}")
         print(f"[INFO] Negotiated: {self.negotiated}")
+        print(f"[INFO] Max data size: {self.max_data_size()} bytes")
 
         print("\n=== STEP 2: FILE HEADER ===")
         fh_resp = self.send_file_header(remote_name)

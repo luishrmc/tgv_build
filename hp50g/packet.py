@@ -1,12 +1,15 @@
 from dataclasses import dataclass
 from utils.constants import SOH
+from utils.exceptions import KermitChecksumError, KermitProtocolError
+
 
 def kermit_checksum(frame_wo_soh: bytes) -> int:
     """
     Kermit 6-bit checksum over LEN..DATA.
     """
-    s = sum(frame_wo_soh)
-    return ((s + ((s & 0xC0) >> 6)) & 0x3F) + 0x20
+    total = sum(frame_wo_soh)
+    return ((total + ((total & 0xC0) >> 6)) & 0x3F) + 0x20
+
 
 @dataclass
 class KermitPacket:
@@ -25,16 +28,16 @@ class KermitPacket:
     @staticmethod
     def decode(raw: bytes) -> "KermitPacket":
         if len(raw) < 5:
-            raise ValueError(f"Packet too short: {raw.hex()}")
+            raise KermitProtocolError(f"Packet too short: {raw.hex()}")
 
         if raw[0] != SOH:
-            raise ValueError(f"Missing SOH: {raw.hex()}")
+            raise KermitProtocolError(f"Missing SOH: {raw.hex()}")
 
         length = raw[1] - 32
-        expected_total = 2 + length  # SOH + LEN + rest
+        expected_total = 2 + length  # SOH + LEN + remaining chars
 
         if len(raw) < expected_total:
-            raise ValueError(
+            raise KermitProtocolError(
                 f"Incomplete packet: expected {expected_total}, got {len(raw)}"
             )
 
@@ -47,7 +50,7 @@ class KermitPacket:
         calc_check = kermit_checksum(frame[1:-1])
 
         if recv_check != calc_check:
-            raise ValueError(
+            raise KermitChecksumError(
                 f"Checksum mismatch: recv=0x{recv_check:02x}, calc=0x{calc_check:02x}"
             )
 
