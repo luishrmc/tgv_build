@@ -1,7 +1,12 @@
 from dataclasses import dataclass
-from utils.constants import SOH, CR
-from utils.utils import kermit_checksum
+from utils.constants import SOH
 
+def kermit_checksum(frame_wo_soh: bytes) -> int:
+    """
+    Kermit 6-bit checksum over LEN..DATA.
+    """
+    s = sum(frame_wo_soh)
+    return ((s + ((s & 0xC0) >> 6)) & 0x3F) + 0x20
 
 @dataclass
 class KermitPacket:
@@ -26,34 +31,24 @@ class KermitPacket:
             raise ValueError(f"Missing SOH: {raw.hex()}")
 
         length = raw[1] - 32
-        expected_total = 2 + length  # SOH + LEN + <length bytes after LEN>
+        expected_total = 2 + length  # SOH + LEN + rest
 
         if len(raw) < expected_total:
             raise ValueError(
-                f"Incomplete packet: expected {expected_total} bytes, got {len(raw)}"
+                f"Incomplete packet: expected {expected_total}, got {len(raw)}"
             )
 
         frame = raw[:expected_total]
 
         seq = frame[2] - 32
         ptype = chr(frame[3])
-
-        # frame layout:
-        # [SOH][LEN][SEQ][TYPE][DATA...][CHECK]
         data = frame[4:-1]
-        received_check = frame[-1]
-        computed_check = kermit_checksum(frame[1:-1])
+        recv_check = frame[-1]
+        calc_check = kermit_checksum(frame[1:-1])
 
-        if received_check != computed_check:
+        if recv_check != calc_check:
             raise ValueError(
-                f"Checksum mismatch: recv=0x{received_check:02x}, calc=0x{computed_check:02x}"
+                f"Checksum mismatch: recv=0x{recv_check:02x}, calc=0x{calc_check:02x}"
             )
 
         return KermitPacket(seq=seq, ptype=ptype, data=data)
-
-    @staticmethod
-    def strip_trailing(raw: bytes) -> bytes:
-        """
-        HP50g may append CR after the packet.
-        """
-        return raw.rstrip(bytes([CR]))

@@ -1,7 +1,3 @@
-def kermit_checksum(frame_wo_soh: bytes) -> int:
-    s = sum(frame_wo_soh)
-    return ((s + ((s & 0xC0) >> 6)) & 0x3F) + 0x20
-
 def hex_bytes(data: bytes) -> str:
     return data.hex()
 

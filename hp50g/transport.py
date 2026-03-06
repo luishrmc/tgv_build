@@ -1,7 +1,7 @@
 import time
 import serial
 
-from utils.constants import SOH, DEFAULT_BAUDRATE, DEFAULT_TIMEOUT
+from utils.constants import SOH, CR, DEFAULT_BAUDRATE, DEFAULT_TIMEOUT
 from hp50g.packet import KermitPacket
 
 
@@ -39,7 +39,9 @@ class SerialTransport:
     def send_packet(self, packet: KermitPacket) -> None:
         if self.ser is None:
             raise RuntimeError("Serial port not open")
+
         raw = packet.encode()
+        print(f"[DEBUG] TX raw: {raw.hex()}")
         self.ser.write(raw)
         self.ser.flush()
 
@@ -49,7 +51,6 @@ class SerialTransport:
 
         start = time.monotonic()
 
-        # Step 1: wait for SOH
         while True:
             b = self.ser.read(1)
             if not b:
@@ -59,16 +60,14 @@ class SerialTransport:
             if time.monotonic() - start > self.timeout:
                 raise TimeoutError("Timed out before SOH")
 
-        # Step 2: read LEN
         length_raw = self.ser.read(1)
         if len(length_raw) != 1:
             raise TimeoutError("Timed out waiting for LEN")
 
         length = length_raw[0] - 32
         if length < 3:
-            raise ValueError(f"Invalid Kermit length: {length}")
+            raise ValueError(f"Invalid packet length: {length}")
 
-        # Step 3: read exactly the remaining frame bytes
         remainder = self.ser.read(length)
         if len(remainder) != length:
             raise TimeoutError(
@@ -77,10 +76,9 @@ class SerialTransport:
 
         raw = bytes([SOH]) + length_raw + remainder
 
-        # Optional CR after frame
         trailer = self.ser.read(1)
-        if trailer and trailer[0] != 0x0D:
-            # If it is not CR, keep behavior simple for now and ignore it.
+        if trailer and trailer[0] != CR:
             pass
 
+        print(f"[DEBUG] RX raw: {raw.hex()}")
         return KermitPacket.decode(raw)
