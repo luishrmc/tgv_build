@@ -1,14 +1,13 @@
 from hp50g.transport import SerialTransport
 from hp50g.session import KermitSession
 from utils.exceptions import KermitError
+from utils.utils import build_minimal_hp_ascii_program  # Import the helper
 from utils.constants import (
     DEFAULT_PORT,
     DEFAULT_BAUDRATE,
     DEFAULT_TIMEOUT,
     DEFAULT_DEBUG,
 )
-from utils.utils import build_minimal_hp_ascii_program
-
 
 def main() -> None:
     transport = SerialTransport(
@@ -28,22 +27,14 @@ def main() -> None:
             debug=DEFAULT_DEBUG,
         )
 
-        print("\n=== STEP 0: SEND-INIT ===")
-        init_resp = session.send_init()
-        print(f"[INFO] Send-Init ACK: seq={init_resp.seq} data={init_resp.data.hex()}")
-        print(f"[INFO] Negotiated: {session.negotiated}")
-        print(f"[INFO] Max data size: {session.max_data_size()} bytes")
-
+        # Build the specific HP-formatted payload
         payload = build_minimal_hp_ascii_program()
-
-        print("\n=== ASCII SOURCE PREVIEW ===")
-        print(payload.decode("ascii"))
-
+        
+        # Execute the upload
         session.upload_bytes(
-            remote_name="TESTSRC",
+            remote_name="TESTPROG",
             data=payload,
-            auto_init=False,
-            show_progress=True,
+            show_progress=True
         )
 
     except KermitError as exc:
@@ -51,7 +42,6 @@ def main() -> None:
 
     finally:
         transport.close()
-
 
 if __name__ == "__main__":
     main()

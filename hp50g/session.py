@@ -11,6 +11,7 @@ from utils.constants import (
     PKT_DATA,
     PKT_EOF,
     PKT_BREAK,
+    PKT_ERROR,
 )
 from utils.utils import build_send_init_data, debug_log
 from utils.exceptions import (
@@ -40,11 +41,6 @@ class KermitSession:
         return self.negotiated.get("maxl", DEFAULT_NEGOTIATED_MAXL)
 
     def max_data_size(self) -> int:
-        """
-        MAXL covers LEN..CHECK, so DATA capacity is:
-            MAXL - (SEQ + TYPE + CHECK)
-            MAXL - 3
-        """
         maxl = self.negotiated_maxl()
         usable = maxl - KERMIT_NON_DATA_OVERHEAD
 
@@ -92,7 +88,7 @@ class KermitSession:
                         ptype=packet.ptype,
                     )
 
-                if response.ptype == "E":
+                if response.ptype == PKT_ERROR:
                     message = response.data.decode("ascii", errors="replace")
                     raise KermitRemoteError(
                         f"Remote error for seq={packet.seq} type={packet.ptype}: {message}"
@@ -111,6 +107,22 @@ class KermitSession:
         raise KermitProtocolError(
             f"Failed after {self.retries} attempts: {last_error}"
         )
+
+    def _send_ack(self, seq: int, data: bytes = b"") -> None:
+        ack = KermitPacket(seq=seq, ptype=PKT_ACK, data=data)
+        debug_log(
+            self.debug,
+            f"[DEBUG] TX ACK: seq={ack.seq} type={ack.ptype} data={ack.data.hex()}",
+        )
+        self.transport.send_packet(ack)
+
+    def _send_nak(self, seq: int, data: bytes = b"") -> None:
+        nak = KermitPacket(seq=seq, ptype=PKT_NAK, data=data)
+        debug_log(
+            self.debug,
+            f"[DEBUG] TX NAK: seq={nak.seq} type={nak.ptype} data={nak.data.hex()}",
+        )
+        self.transport.send_packet(nak)
 
     def parse_send_init_ack(self, data: bytes) -> dict:
         parsed: dict = {}
@@ -196,12 +208,6 @@ class KermitSession:
         auto_init: bool = True,
         show_progress: bool = True,
     ) -> None:
-        """
-        Upload an in-memory byte buffer as a remote file/object payload.
-
-        This validates the protocol path for multi-packet transfers.
-        It does not guarantee that arbitrary bytes are a semantically valid HP50g object.
-        """
         if not remote_name:
             raise KermitProtocolError("remote_name must not be empty")
 
@@ -264,9 +270,6 @@ class KermitSession:
         auto_init: bool = True,
         show_progress: bool = True,
     ) -> None:
-        """
-        Upload a local file using chunked DATA packets.
-        """
         path = Path(local_path)
 
         if not path.exists():
@@ -286,6 +289,139 @@ class KermitSession:
             auto_init=auto_init,
             show_progress=show_progress,
         )
+
+    def receive_file(self, show_progress: bool = True) -> tuple[str, bytes]:
+        """
+        Passive receive mode.
+
+        Expected inbound sequence from HP50g:
+            S -> F -> D... -> Z -> B
+
+        For each valid packet, the PC responds with ACK using the same sequence number.
+        Returns:
+            (remote_name, payload_bytes)
+        """
+        print("\n=== RECEIVE MODE START ===")
+        print("[INFO] Waiting for HP50g to initiate transfer...")
+
+        remote_name: str | None = None
+        payload = bytearray()
+        got_init = False
+        got_file_header = False
+
+        while True:
+            packet = self.transport.read_packet()
+
+            debug_log(
+                self.debug,
+                f"[DEBUG] RX inbound: seq={packet.seq} type={packet.ptype} data={packet.data.hex()}",
+            )
+
+            if packet.ptype == PKT_ERROR:
+                message = packet.data.decode("ascii", errors="replace")
+                raise KermitRemoteError(f"Remote error during receive: {message}")
+
+            if packet.ptype == PKT_SEND_INIT:
+                self.negotiated = self.parse_send_init_ack(packet.data)
+                self.initialized = True
+                got_init = True
+
+                print("\n=== STEP 1: RECEIVE SEND-INIT ===")
+                print(f"[INFO] RX Send-Init: seq={packet.seq}")
+                print(f"[INFO] Remote params: {self.negotiated}")
+
+                # ACK the sender's Send-Init. Echoing the same parameter block is a
+                # practical conservative starting point for this receiver.
+                self._send_ack(packet.seq, data=packet.data)
+                continue
+
+            if not got_init and packet.ptype != PKT_SEND_INIT:
+                raise KermitProtocolError(
+                    f"Unexpected first packet from HP50g: seq={packet.seq}, "
+                    f"type={packet.ptype}, data={packet.data.hex()}"
+                )
+
+            if packet.ptype == PKT_FILE_HEADER:
+                try:
+                    remote_name = packet.data.decode("ascii")
+                except UnicodeDecodeError:
+                    remote_name = packet.data.decode("ascii", errors="replace")
+
+                got_file_header = True
+
+                print("\n=== STEP 2: RECEIVE FILE HEADER ===")
+                print(f"[INFO] Remote name: {remote_name}")
+                self._send_ack(packet.seq, data=packet.data)
+                continue
+
+            if packet.ptype == PKT_DATA:
+                if not got_file_header:
+                    self._send_nak(packet.seq)
+                    raise KermitProtocolError("Received DATA before FILE HEADER")
+
+                payload.extend(packet.data)
+                self._send_ack(packet.seq)
+
+                if show_progress:
+                    print(
+                        f"[INFO] Received DATA: seq={packet.seq} "
+                        f"chunk_bytes={len(packet.data)} "
+                        f"total_bytes={len(payload)}"
+                    )
+                continue
+
+            if packet.ptype == PKT_EOF:
+                if not got_file_header:
+                    self._send_nak(packet.seq)
+                    raise KermitProtocolError("Received EOF before FILE HEADER")
+
+                print("\n=== STEP 3: RECEIVE EOF ===")
+                self._send_ack(packet.seq)
+                print(f"[INFO] EOF received for: {remote_name}")
+                continue
+
+            if packet.ptype == PKT_BREAK:
+                print("\n=== STEP 4: RECEIVE BREAK ===")
+                self._send_ack(packet.seq)
+                print("[INFO] Break received, transfer complete")
+                break
+
+            if packet.ptype == PKT_NAK:
+                raise KermitProtocolError("Remote sent NAK while PC was receiving")
+
+            raise KermitProtocolError(
+                f"Unexpected inbound packet type during receive: '{packet.ptype}'"
+            )
+
+        if remote_name is None:
+            raise KermitProtocolError("Receive completed without a file header")
+
+        print("\n=== RECEIVE MODE FINISHED ===")
+        print(f"[INFO] Filename     : {remote_name}")
+        print(f"[INFO] Total bytes  : {len(payload)}")
+
+        return remote_name, bytes(payload)
+
+    def save_received_file(
+        self,
+        output_dir: str = ".",
+        show_progress: bool = True,
+    ) -> Path:
+        """
+        Receive one file and save it locally.
+        """
+        remote_name, data = self.receive_file(show_progress=show_progress)
+
+        out_dir = Path(output_dir)
+        out_dir.mkdir(parents=True, exist_ok=True)
+
+        out_path = out_dir / remote_name
+        out_path.write_bytes(data)
+
+        print(f"[INFO] Saved received file to: {out_path}")
+        print(f"[INFO] First 64 bytes (hex): {data[:64].hex()}")
+
+        return out_path
 
     def send_small_test_file(self, remote_name: str = "TEST", payload: bytes = b"HELLO") -> None:
         print("\n=== STEP 1: SEND-INIT ===")
