@@ -1,3 +1,5 @@
+from pathlib import Path
+
 from hp50g.transport import SerialTransport
 from hp50g.session import KermitSession
 from utils.exceptions import KermitError
@@ -6,10 +8,12 @@ from utils.constants import (
     DEFAULT_BAUDRATE,
     DEFAULT_TIMEOUT,
     DEFAULT_DEBUG,
+    DEFAULT_RETRIES,
 )
 
 
 def main() -> None:
+    # 1. Setup transport with your existing constants
     transport = SerialTransport(
         port=DEFAULT_PORT,
         baudrate=DEFAULT_BAUDRATE,
@@ -23,29 +27,26 @@ def main() -> None:
 
         session = KermitSession(
             transport=transport,
-            retries=3,
+            retries=DEFAULT_RETRIES,
             debug=DEFAULT_DEBUG,
         )
 
-        text_content = "Hello HP50g! This is a TGV 2.1 test."
-
-        # Natural Python string — encode() now quotes \r (→ #M) and \n (→ #J)
-        payload = f"%%HP: T(1)A(R)F(.);\r\n\"{text_content}\"\r\n".encode("ascii")
-
-        print(f"[INFO] Payload ({len(payload)} bytes): {payload!r}")
-
-        session.upload_bytes(
-            remote_name="MYDATA",
-            data=payload,
-            show_progress=True,
+        # 2. Define the local file and remote variable name
+        local_filename = "input/test.txt"
+        remote_var_name = "TESTVAR"
+        
+        # 5. Execute the upload using the session manager
+        session.upload_text_file(
+            remote_name=remote_var_name,
+            local_path=local_filename,
         )
 
+    except FileNotFoundError:
+        print(f"[ERROR] Local file not found.")
     except KermitError as exc:
         print(f"[ERROR] {exc}")
-
     finally:
         transport.close()
-
 
 if __name__ == "__main__":
     main()

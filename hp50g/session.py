@@ -31,7 +31,7 @@ from utils.constants import (
     PKT_BREAK,
     PKT_ERROR,
 )
-from utils.utils import build_send_init_data, debug_log
+from utils.utils import debug_log
 from utils.exceptions import (
     KermitNakError,
     KermitProtocolError,
@@ -40,6 +40,29 @@ from utils.exceptions import (
 )
 from hp50g.packet import KermitPacket
 
+def _build_send_init_data() -> bytes:
+    """
+    Build a conservative Kermit Send-Init parameter block.
+
+    Fields are encoded as printable characters by adding 32.
+    This starter block is intentionally simple and safe.
+
+    Byte meaning (classic short packet Kermit style):
+    1. MAXL  - max incoming packet length
+    2. TIME  - timeout
+    3. NPAD  - padding count
+    4. PADC  - padding character
+    5. EOL   - end-of-line
+    6. QCTL  - control quote character
+    """
+    maxl = 94 + 32        # standard conservative size
+    timeo = 5 + 32        # 5 second timeout
+    npad = 0 + 32         # no padding
+    padc = 0 + 32         # pad char unused
+    eol = 13 + 32         # carriage return
+    qctl = ord("#")       # control quote
+
+    return bytes([maxl, timeo, npad, padc, eol, qctl])
 
 class KermitSession:
     def __init__(self, transport, retries: int = DEFAULT_RETRIES, debug: bool = False) -> None:
@@ -178,7 +201,7 @@ class KermitSession:
 
     def send_init(self) -> KermitPacket:
         """Perform the protocol handshake to negotiate packet parameters."""
-        payload = build_send_init_data()
+        payload = _build_send_init_data()
         packet = KermitPacket(
             seq=self.next_seq(),
             ptype=PKT_SEND_INIT,
@@ -299,7 +322,7 @@ class KermitSession:
 
         print("\n=== UPLOAD FINISHED ===")
 
-    def upload_file(
+    def upload_text_file(
         self,
         local_path: str,
         remote_name: str | None = None,
@@ -315,14 +338,22 @@ class KermitSession:
         if not path.is_file():
             raise KermitProtocolError(f"Local path is not a file: {path}")
 
-        data = path.read_bytes()
+        path = path.resolve()
+        with open(path, "rb") as f:
+            raw_content = f.read()
+
+        # 4. Header Injector: Wrap the file data in HP50g "Magic String" tags
+        # T(1) defines a String object. A(R) defines the character set.
+        hp_header = b"%%HP: T(1)A(R)F(.);\r\n\""
+        hp_footer = b"\"\r\n"
+        payload = hp_header + raw_content + hp_footer
 
         if remote_name is None:
             remote_name = path.name
 
         self.upload_bytes(
             remote_name=remote_name,
-            data=data,
+            data=payload,
             auto_init=auto_init,
             show_progress=show_progress,
         )
