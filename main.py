@@ -1,13 +1,13 @@
 from hp50g.transport import SerialTransport
 from hp50g.session import KermitSession
 from utils.exceptions import KermitError
-from utils.utils import build_minimal_hp_ascii_program  # Import the helper
 from utils.constants import (
     DEFAULT_PORT,
     DEFAULT_BAUDRATE,
     DEFAULT_TIMEOUT,
     DEFAULT_DEBUG,
 )
+
 
 def main() -> None:
     transport = SerialTransport(
@@ -27,14 +27,17 @@ def main() -> None:
             debug=DEFAULT_DEBUG,
         )
 
-        # Build the specific HP-formatted payload
-        payload = build_minimal_hp_ascii_program()
-        
-        # Execute the upload
+        text_content = "Hello HP50g! This is a TGV 2.1 test."
+
+        # Natural Python string — encode() now quotes \r (→ #M) and \n (→ #J)
+        payload = f"%%HP: T(1)A(R)F(.);\r\n\"{text_content}\"\r\n".encode("ascii")
+
+        print(f"[INFO] Payload ({len(payload)} bytes): {payload!r}")
+
         session.upload_bytes(
-            remote_name="TESTPROG",
+            remote_name="MYDATA",
             data=payload,
-            show_progress=True
+            show_progress=True,
         )
 
     except KermitError as exc:
@@ -42,6 +45,7 @@ def main() -> None:
 
     finally:
         transport.close()
+
 
 if __name__ == "__main__":
     main()

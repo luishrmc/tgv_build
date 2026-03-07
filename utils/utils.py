@@ -28,12 +28,3 @@ def build_send_init_data() -> bytes:
 def debug_log(enabled: bool, message: str) -> None:
     if enabled:
         print(message)
-
-def build_minimal_hp_ascii_program() -> bytes:
-    lines = [
-        "%%HP: ;",
-        ":: 1 2 + ;",
-        "",
-    ]
-    text = "\r\n".join(lines)
-    return text.encode("ascii")

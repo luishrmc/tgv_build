@@ -1,3 +1,21 @@
+"""
+HP50g Kermit Session Manager
+============================
+
+This module implements the Kermit protocol state machine for high-level 
+file transfers. It manages sequence numbers, protocol negotiation (Send-Init), 
+data chunking, and the specific packet flow required by the HP50g.
+
+Protocol Flow (Upload):
+  S (Init) -> F (Header) -> D (Data) -> Z (EOF) -> B (Break)
+
+Protocol Flow (Receive):
+  Passive wait for S -> F -> D -> Z -> B
+
+The session manager ensures that data is properly 'chunked' to fit within 
+negotiated limits and handles basic retry logic for reliable transmission.
+"""
+
 from pathlib import Path
 
 from utils.constants import (
@@ -25,6 +43,7 @@ from hp50g.packet import KermitPacket
 
 class KermitSession:
     def __init__(self, transport, retries: int = DEFAULT_RETRIES, debug: bool = False) -> None:
+        """Initialize the session with a transport layer and protocol state."""
         self.transport = transport
         self.retries = retries
         self.debug = debug
@@ -33,29 +52,36 @@ class KermitSession:
         self.initialized = False
 
     def next_seq(self) -> int:
+        """Increment and return the next sequence number (modulo 64)."""
         current = self.seq
         self.seq = (self.seq + 1) % 64
         return current
 
     def negotiated_maxl(self) -> int:
+        """Return the maximum packet length negotiated during Send-Init."""
         return self.negotiated.get("maxl", DEFAULT_NEGOTIATED_MAXL)
 
     def max_data_size(self) -> int:
-        maxl = self.negotiated_maxl()
+        """
+        Calculate the safe number of raw bytes per DATA packet.
+        
+        Accounts for Kermit overhead and worst-case quoting expansion.
+        """
+        maxl   = self.negotiated_maxl()
         usable = maxl - KERMIT_NON_DATA_OVERHEAD
-
         if usable <= 0:
             raise KermitProtocolError(
                 f"Negotiated MAXL is invalid for data packets: {maxl}"
             )
-
-        return usable
+        return usable // 2
 
     def chunk_data(self, data: bytes) -> list[bytes]:
+        """Split a large byte array into protocol-compliant smaller chunks."""
         chunk_size = self.max_data_size()
         return [data[i:i + chunk_size] for i in range(0, len(data), chunk_size)]
 
     def _send_and_expect_ack(self, packet: KermitPacket) -> KermitPacket:
+        """Transmit a packet and block until a valid ACK or NAK is received."""
         last_error = None
 
         for attempt in range(1, self.retries + 1):
@@ -109,6 +135,7 @@ class KermitSession:
         )
 
     def _send_ack(self, seq: int, data: bytes = b"") -> None:
+        """Send an ACK packet to the remote peer."""
         ack = KermitPacket(seq=seq, ptype=PKT_ACK, data=data)
         debug_log(
             self.debug,
@@ -117,6 +144,7 @@ class KermitSession:
         self.transport.send_packet(ack)
 
     def _send_nak(self, seq: int, data: bytes = b"") -> None:
+        """Send a NAK packet to the remote peer."""
         nak = KermitPacket(seq=seq, ptype=PKT_NAK, data=data)
         debug_log(
             self.debug,
@@ -125,6 +153,7 @@ class KermitSession:
         self.transport.send_packet(nak)
 
     def parse_send_init_ack(self, data: bytes) -> dict:
+        """Decode the parameter block from a Send-Init (S) or ACK (Y) packet."""
         parsed: dict = {}
 
         if len(data) > 0:
@@ -148,6 +177,7 @@ class KermitSession:
         return parsed
 
     def send_init(self) -> KermitPacket:
+        """Perform the protocol handshake to negotiate packet parameters."""
         payload = build_send_init_data()
         packet = KermitPacket(
             seq=self.next_seq(),
@@ -160,10 +190,12 @@ class KermitSession:
         return response
 
     def ensure_initialized(self) -> None:
+        """Check if negotiation has occurred; if not, trigger Send-Init."""
         if not self.initialized:
             self.send_init()
 
     def send_file_header(self, remote_name: str) -> KermitPacket:
+        """Transmit the filename to be used on the remote device."""
         payload = remote_name.encode("ascii")
         packet = KermitPacket(
             seq=self.next_seq(),
@@ -173,6 +205,7 @@ class KermitSession:
         return self._send_and_expect_ack(packet)
 
     def send_data(self, chunk: bytes) -> KermitPacket:
+        """Transmit a single chunk of file data."""
         if len(chunk) > self.max_data_size():
             raise KermitProtocolError(
                 f"Data chunk too large: {len(chunk)} > {self.max_data_size()}"
@@ -186,6 +219,7 @@ class KermitSession:
         return self._send_and_expect_ack(packet)
 
     def send_eof(self) -> KermitPacket:
+        """Signal the end of the current file transfer."""
         packet = KermitPacket(
             seq=self.next_seq(),
             ptype=PKT_EOF,
@@ -194,6 +228,7 @@ class KermitSession:
         return self._send_and_expect_ack(packet)
 
     def send_break(self) -> KermitPacket:
+        """Signal the end of the entire transmission session."""
         packet = KermitPacket(
             seq=self.next_seq(),
             ptype=PKT_BREAK,
@@ -208,6 +243,7 @@ class KermitSession:
         auto_init: bool = True,
         show_progress: bool = True,
     ) -> None:
+        """High-level method to upload a byte array as a file to the HP50g."""
         if not remote_name:
             raise KermitProtocolError("remote_name must not be empty")
 
@@ -270,6 +306,7 @@ class KermitSession:
         auto_init: bool = True,
         show_progress: bool = True,
     ) -> None:
+        """Read a local file and upload it to the HP50g."""
         path = Path(local_path)
 
         if not path.exists():
@@ -292,14 +329,9 @@ class KermitSession:
 
     def receive_file(self, show_progress: bool = True) -> tuple[str, bytes]:
         """
-        Passive receive mode.
-
-        Expected inbound sequence from HP50g:
-            S -> F -> D... -> Z -> B
-
-        For each valid packet, the PC responds with ACK using the same sequence number.
-        Returns:
-            (remote_name, payload_bytes)
+        Act as a passive receiver, listening for inbound Kermit packets.
+        
+        Returns a tuple of (remote_filename, payload_bytes).
         """
         print("\n=== RECEIVE MODE START ===")
         print("[INFO] Waiting for HP50g to initiate transfer...")
@@ -330,8 +362,6 @@ class KermitSession:
                 print(f"[INFO] RX Send-Init: seq={packet.seq}")
                 print(f"[INFO] Remote params: {self.negotiated}")
 
-                # ACK the sender's Send-Init. Echoing the same parameter block is a
-                # practical conservative starting point for this receiver.
                 self._send_ack(packet.seq, data=packet.data)
                 continue
 
@@ -407,9 +437,7 @@ class KermitSession:
         output_dir: str = ".",
         show_progress: bool = True,
     ) -> Path:
-        """
-        Receive one file and save it locally.
-        """
+        """Trigger passive receive and write the result to a local directory."""
         remote_name, data = self.receive_file(show_progress=show_progress)
 
         out_dir = Path(output_dir)
@@ -422,28 +450,3 @@ class KermitSession:
         print(f"[INFO] First 64 bytes (hex): {data[:64].hex()}")
 
         return out_path
-
-    def send_small_test_file(self, remote_name: str = "TEST", payload: bytes = b"HELLO") -> None:
-        print("\n=== STEP 1: SEND-INIT ===")
-        init_resp = self.send_init()
-        print(f"[INFO] Send-Init ACK: seq={init_resp.seq} data={init_resp.data.hex()}")
-        print(f"[INFO] Negotiated: {self.negotiated}")
-        print(f"[INFO] Max data size: {self.max_data_size()} bytes")
-
-        print("\n=== STEP 2: FILE HEADER ===")
-        fh_resp = self.send_file_header(remote_name)
-        print(f"[INFO] File Header ACK: seq={fh_resp.seq}")
-
-        print("\n=== STEP 3: DATA ===")
-        data_resp = self.send_data(payload)
-        print(f"[INFO] Data ACK: seq={data_resp.seq}")
-
-        print("\n=== STEP 4: EOF ===")
-        eof_resp = self.send_eof()
-        print(f"[INFO] EOF ACK: seq={eof_resp.seq}")
-
-        print("\n=== STEP 5: BREAK ===")
-        brk_resp = self.send_break()
-        print(f"[INFO] Break ACK: seq={brk_resp.seq}")
-
-        print("\n=== TEST TRANSFER FINISHED ===")

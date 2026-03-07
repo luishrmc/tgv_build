@@ -29,4 +29,4 @@ PKT_GENERIC = "G"
 KERMIT_NON_DATA_OVERHEAD = 3
 
 # Conservative fallback if negotiation is absent
-DEFAULT_NEGOTIATED_MAXL = 94
+DEFAULT_NEGOTIATED_MAXL = 40
