@@ -8,7 +8,7 @@ the Saturn architecture's 5-nibble size encoding.
 Image Support:
 - Detects directives like: \\image{path/to/file.bmp}
 - Automatically converts images to 1-bit monochrome and packs them 
-  into the HP50g GROB binary format (1-byte row alignment, MSB first).
+  into the HP50g GROB binary format (1-byte row alignment, LSB first).
 - Supports independent object chaining (String -> GROB -> String).
 """
 
@@ -89,7 +89,7 @@ class T49Generator:
     def _build_image_object(self, image_ref: str, base_dir: Path) -> bytes:
         """
         Loads an image, converts it to 1-bit monochrome, and builds the 
-        dynamic HP50g GROB object (with 1-byte padded rows, MSB first).
+        dynamic HP50g GROB object (with 1-byte padded rows, LSB first).
         """
         image_path = Path(image_ref)
         if not image_path.is_absolute():
@@ -99,9 +99,13 @@ class T49Generator:
             print(f"[ERROR] Image not found: {image_path}")
             return b""
             
-        img = Image.open(image_path).convert('1')
+        try:
+            img = Image.open(image_path).convert('1', dither=Image.Dither.NONE)
+        except Exception as e:
+            print(f"[ERROR] Failed to load image {image_path}: {e}")
+            return b""
+
         width, height = img.size
-        
         pixels = img.load() 
         grob_data = bytearray()
         
@@ -111,7 +115,7 @@ class T49Generator:
             for x in range(width):
                 pixel = pixels[x, y] # type: ignore
                 
-                # HP50g uses 1 for Black, 0 for White. (MSB First Encoding)
+                # HP50g uses 1 for Black, 0 for White. (LSB First Encoding)
                 if pixel == 0:
                     row_byte |= (1 << bit_idx) 
                 
@@ -144,40 +148,50 @@ class T49Generator:
     def format_text(self, text: str, base_dir: Path | None = None) -> bytes:
         """
         Compiles the mixed text and image objects into a sequence of HP50g objects.
+        TGV2 expects ONE Master String containing all text and escape markers, 
+        followed sequentially by all GROB objects.
         """
         if base_dir is None:
             base_dir = Path.cwd()
 
-        output = bytearray()
+        text = text.strip()
+        
+        # We will separate the master string from the image data
+        master_string_data = bytearray()
+        grobs_data = bytearray()
+        
         last_end = 0
 
         for match in self.IMAGE_DIRECTIVE_RE.finditer(text):
             start, end = match.span()
             image_ref = match.group(1).strip()
 
-            # Extract text chunk before the image
+            # 1. Build the GROB image object first
+            grob_bytes = self._build_image_object(image_ref, base_dir)
+            
+            # 2. Extract and encode the text chunk before this image
             text_chunk = text[last_end:start]
-            encoded_text = bytearray(self._encode_text_chunk(text_chunk))
+            master_string_data.extend(self._encode_text_chunk(text_chunk))
             
-            # The TGV Image Escape Sequence MUST be appended inside the preceding string object
-            encoded_text.extend(b"\x02\x01")
-            
-            # Wrap the string object and append it
-            output.extend(self._build_string_header(len(encoded_text)))
-            output.extend(encoded_text)
-
-            # Insert embedded image object (GROB) directly adjacent to the string
-            output.extend(self._build_image_object(image_ref, base_dir))
+            if grob_bytes:
+                # 3. Inject the Image Escape Sequence into the Master String
+                master_string_data.extend(b"\x02\x01")
+                # 4. Queue the GROB data to be appended at the end of the file
+                grobs_data.extend(grob_bytes)
+                
             last_end = end
 
-        # Encode trailing text as a final independent String object
+        # 5. Encode any trailing text after the last image
         if last_end < len(text):
             trailing = text[last_end:]
             if trailing:
-                encoded_trailing = self._encode_text_chunk(trailing)
-                if encoded_trailing:
-                    output.extend(self._build_string_header(len(encoded_trailing)))
-                    output.extend(encoded_trailing)
+                master_string_data.extend(self._encode_text_chunk(trailing))
+
+        # 6. Assemble the final payload: [String Header] + [Master String] + [All GROBs]
+        output = bytearray()
+        output.extend(self._build_string_header(len(master_string_data)))
+        output.extend(master_string_data)
+        output.extend(grobs_data)
 
         return bytes(output)
 
