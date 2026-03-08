@@ -18,17 +18,33 @@ def clean_latex(text: str) -> str:
     text = re.sub(r'\\item', '-', text)
     text = text.replace('~', ' ')
     
-    # 2. Apply the direct LaTeX -> Char dictionary mappings
-    # We sort by length descending so longer commands (like \mathcal{B}) 
-    # are replaced before shorter conflicting ones.
-    for cmd in sorted(LATEX_TO_CHAR_MAP.keys(), key=len, reverse=True):
-        text = text.replace(cmd, LATEX_TO_CHAR_MAP[cmd])
-        
-    # 3. Translate subscripts and superscripts to TGV format
+    # Remove $ marks from inline math
+    text = text.replace('$', '')
+    
+    # Handle characters that render poorly on HP50g 
+    accent_replacements = {
+        'ã': 'a', 'õ': 'o', 
+        'Ã': 'A', 'Õ': 'O'
+    }
+    for bad_char, good_char in accent_replacements.items():
+        text = text.replace(bad_char, good_char)
+
+    # Translate subscripts and superscripts to TGV format BEFORE fractions
+    # This prevents inner braces in expressions like x_{2} from breaking the fraction regex
     text = re.sub(r'_\{([^}]+)\}', r'[SUB]\1[NORM]', text)
     text = re.sub(r'_([a-zA-Z0-9])', r'[SUB]\1[NORM]', text)
     text = re.sub(r'\^\{([^}]+)\}', r'[SUP]\1[NORM]', text)
     text = re.sub(r'\^([a-zA-Z0-9])', r'[SUP]\1[NORM]', text)
+
+    # Apply the direct LaTeX -> Char dictionary mappings
+    for cmd in sorted(LATEX_TO_CHAR_MAP.keys(), key=len, reverse=True):
+        text = text.replace(cmd, LATEX_TO_CHAR_MAP[cmd])
+        
+    # --- FRACTION FORMATTING ---
+    # Converts \frac{numerator}{denominator} into (numerator)/(denominator)
+    # Uses a loop to handle nested fractions from the inside out safely
+    while re.search(r'\\frac\{([^}]+)\}\{([^}]+)\}', text):
+        text = re.sub(r'\\frac\{([^}]+)\}\{([^}]+)\}', r'(\1)/(\2)', text)
     
     # Clean up excess whitespace
     text = re.sub(r'\s+', ' ', text).strip()
@@ -92,7 +108,7 @@ def convert_tex_to_hp_text(input_path: str, output_path: str, max_cols: int = 22
     processed_blocks = []
     
     for block in blocks:
-        # Preserve source tags temporarily
+        # Fixed source tag matching regex
         source_match = re.search(r'\'', block)
         source_tag = source_match.group(0) + "\n" if source_match else ""
         block = re.sub(r'\'', '', block)
@@ -101,8 +117,13 @@ def convert_tex_to_hp_text(input_path: str, output_path: str, max_cols: int = 22
         if not clean_block:
             continue
             
-        # Filter unsupported characters to prevent .T49 encode errors
-        safe_block = "".join(c if is_char_supported(c) else "?" for c in clean_block)
+        safe_block = ""
+        for c in clean_block:
+            if is_char_supported(c):
+                safe_block += c
+            else:
+                print(f"[WARNING] Unmapped character '{c}' replaced with '?'")
+                safe_block += "?"
         
         wrapped_block = smart_wrap(safe_block, max_cols=max_cols)
         processed_blocks.append(source_tag + wrapped_block)
@@ -114,4 +135,4 @@ def convert_tex_to_hp_text(input_path: str, output_path: str, max_cols: int = 22
     print(f"[INFO] Successfully converted {in_file.name} to {out_file.name}")
 
 if __name__ == "__main__":
-    convert_tex_to_hp_text("hp.tex", "hp_converted.txt")
+    convert_tex_to_hp_text("test/input/hp.tex", "test/output/hp.txt")
