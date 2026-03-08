@@ -1,0 +1,36 @@
+As perdas totais em materiais ferromagnéticos podem ser modeladas
+como a soma das perdas por histerese e por correntes induzidas:
+\begin{equation}
+    P_{\text{total}} = P_{\text{h}} + P_{\text{c}},
+\end{equation}
+onde:
+\begin{itemize}
+    \item $P_{\text{h}}$ representa as perdas por histerese;
+    \item $P_{\text{c}}$ representa as perdas por correntes induzidas (ou parasitas).
+\end{itemize}
+
+Conforme a instrução do enunciado, a modelagem das perdas por histerese deve considerar $n = 2$:
+\begin{equation}
+    P_{\text{h}}(f) = k_h \cdot f \cdot B^2,
+    \label{eq:perdas_histerese}
+\end{equation}
+onde $k_h$ é uma constante de perdas por histerese,
+$f$ é a frequência e $B$ é a densidade de fluxo magnético.
+
+As perdas por correntes induzidas são modeladas como:
+\begin{equation}
+    P_{\text{c}}(f) = k_e \cdot (2\pi f)^2 \cdot B^2,
+    \label{eq:perdas_correntes_induzidas}
+\end{equation}
+onde $k_e$ é a constante relacionada às perdas por correntes induzidas.
+
+A equação geral para as perdas totais fica:
+\begin{equation}
+    P_{\text{total}}(f,B) = k_h \cdot f \cdot B^2 + k_e \cdot (2\pi f)^2 \cdot B^2.
+\end{equation}
+
+Como o problema considera $B = 1.0~T$, podemos simplificar em:
+\begin{equation}
+    P_{\text{total}}(f) = k_h \cdot f + k_e \cdot (2\pi f)^2.
+    \label{eq:perdas_totais}
+\end{equation}

@@ -225,4 +225,4 @@ class T49Generator:
 # --- Quick Test ---
 if __name__ == "__main__":
     gen = T49Generator()
-    gen.generate_from_file("test/input/testV2.txt", "test/output/testV2.T49")
+    gen.generate_from_file("test/input/hp.txt", "test/output/hp.T49")
