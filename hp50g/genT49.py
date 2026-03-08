@@ -8,7 +8,6 @@ the Saturn architecture's 5-nibble size encoding.
 
 from pathlib import Path
 from utils.charmap import HP_HEX_MAP
-import filecmp
 
 class T49Generator:
     # Static HP/TGV2 Object Signatures
@@ -97,4 +96,4 @@ class T49Generator:
 # --- Quick Test ---
 if __name__ == "__main__":
     gen = T49Generator()
-    gen.generate_from_file("test/input/testV1.txt", "output/testV1.T49")
+    gen.generate_from_file("test/input/testV1.txt", "test/output/testV1.T49")
