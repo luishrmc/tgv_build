@@ -1,27 +1,46 @@
 import re
 from pathlib import Path
-
-# Import both maps from your central bridge
 from utils.charmap import HP_HEX_MAP, LATEX_TO_CHAR_MAP
 
-def clean_latex(text: str) -> str:
+def clean_latex(text: str, target_dir: Path | None, bmp_selected_dir: str = "img/bmp_images") -> str:
     """Parses and replaces LaTeX specific formatting with HP50g equivalents."""
-    # 1. Strip structural environments and labels
-    text = re.sub(r'\\begin\{.*?\}', '', text)
+    
+    # 1. Strip structural environments and labels (now catching optional args like [ht])
+    text = re.sub(r'\\begin\{.*?\}(?:\[.*?\])?', '', text)
     text = re.sub(r'\\end\{.*?\}', '', text)
     text = re.sub(r'\\label\{.*?\}', '', text)
+    text = re.sub(r'\\centering\s*', '', text)
     
-    # Strip \text{} wrappers but keep the content
+    # 2. Transform captions into plain text
+    text = re.sub(r'\\caption\{([^}]+)\}', r'\1', text)
+    
+    # 3. Transform \includegraphics into placeholders so filenames are protected from subscript formatting
+    image_placeholders = []
+    def format_image_tag(match):
+        img_path = match.group(1)
+        stem = Path(img_path).stem
+        actual_name = f"{stem}.bmp" # Fallback if not found
+        
+        if target_dir:
+            search_path = target_dir / bmp_selected_dir
+            if search_path.exists():
+                # Find whichever variation the user chose
+                found = list(search_path.glob(f"{stem}*.bmp"))
+                if found:
+                    actual_name = found[0].name
+                    
+        # Store the real tag and return a safe placeholder without underscores
+        image_placeholders.append(f"\\image{{{actual_name}}}")
+        return f"@@IMGPLACEHOLDER{len(image_placeholders)-1}@@"
+        
+    text = re.sub(r'\\includegraphics(?:\[.*?\])?\{([^}]+)\}', format_image_tag, text)
+    
+    # 4. Standard text replacements
     text = re.sub(r'\\text\{([^}]+)\}', r'\1', text)
-    
-    # Handle list items and non-breaking spaces
     text = re.sub(r'\\item', '-', text)
     text = text.replace('~', ' ')
-    
-    # Remove $ marks from inline math
     text = text.replace('$', '')
     
-    # Handle characters that render poorly on HP50g 
     accent_replacements = {
         'ã': 'a', 'õ': 'o', 
         'Ã': 'A', 'Õ': 'O'
@@ -29,29 +48,28 @@ def clean_latex(text: str) -> str:
     for bad_char, good_char in accent_replacements.items():
         text = text.replace(bad_char, good_char)
 
-    # Translate subscripts and superscripts to TGV format BEFORE fractions
-    # This prevents inner braces in expressions like x_{2} from breaking the fraction regex
+    # 5. Translate subscripts and superscripts 
     text = re.sub(r'_\{([^}]+)\}', r'[SUB]\1[NORM]', text)
     text = re.sub(r'_([a-zA-Z0-9])', r'[SUB]\1[NORM]', text)
     text = re.sub(r'\^\{([^}]+)\}', r'[SUP]\1[NORM]', text)
     text = re.sub(r'\^([a-zA-Z0-9])', r'[SUP]\1[NORM]', text)
 
-    # Apply the direct LaTeX -> Char dictionary mappings
+    # 6. Apply direct LaTeX to character mapping
     for cmd in sorted(LATEX_TO_CHAR_MAP.keys(), key=len, reverse=True):
         text = text.replace(cmd, LATEX_TO_CHAR_MAP[cmd])
         
-    # --- FRACTION FORMATTING ---
-    # Converts \frac{numerator}{denominator} into (numerator)/(denominator)
-    # Uses a loop to handle nested fractions from the inside out safely
+    # 7. Format fractions
     while re.search(r'\\frac\{([^}]+)\}\{([^}]+)\}', text):
         text = re.sub(r'\\frac\{([^}]+)\}\{([^}]+)\}', r'(\1)/(\2)', text)
     
-    # Clean up excess whitespace
+    # 8. Restore the protected \image{} tags
+    for i, img_tag in enumerate(image_placeholders):
+        text = text.replace(f"@@IMGPLACEHOLDER{i}@@", img_tag)
+        
     text = re.sub(r'\s+', ' ', text).strip()
     return text
 
 def is_char_supported(char: str) -> bool:
-    """Checks if a character is safe to pass to the genT49 encoder."""
     if char in HP_HEX_MAP:
         return True
     try:
@@ -61,7 +79,6 @@ def is_char_supported(char: str) -> bool:
         return False
 
 def smart_wrap(text: str, max_cols: int = 22) -> str:
-    """Wraps text to a max column width, ignoring TGV tags in length calculations."""
     words = text.split(' ')
     lines = []
     current_line = []
@@ -73,6 +90,14 @@ def smart_wrap(text: str, max_cols: int = 22) -> str:
         if not word:
             continue
             
+        if word.startswith('\\image{'):
+            if current_line:
+                lines.append(" ".join(current_line))
+                current_line = []
+                current_len = 0
+            lines.append(word)
+            continue
+
         visible_word = tag_pattern.sub('', word)
         word_len = len(visible_word)
         space_needed = 1 if current_line else 0
@@ -91,8 +116,7 @@ def smart_wrap(text: str, max_cols: int = 22) -> str:
         
     return "\n".join(lines)
 
-def convert_tex_to_hp_text(input_path: str, output_path: str, max_cols: int = 22):
-    """Reads a LaTeX file, formats it, and writes an HP50g compatible text file."""
+def convert_tex_to_hp_text(input_path: str, output_path: str, bmp_selected_dir: str = "img/bmp_images", max_cols: int = 22):
     in_file = Path(input_path)
     out_file = Path(output_path)
     
@@ -103,17 +127,17 @@ def convert_tex_to_hp_text(input_path: str, output_path: str, max_cols: int = 22
     with open(in_file, 'r', encoding='utf-8') as f:
         content = f.read()
         
-    # Split content by logical blocks (double newlines)
     blocks = re.split(r'\n\s*\n', content)
     processed_blocks = []
     
+    target_dir = in_file.parent
+    
     for block in blocks:
-        # Fixed source tag matching regex
         source_match = re.search(r'\'', block)
         source_tag = source_match.group(0) + "\n" if source_match else ""
         block = re.sub(r'\'', '', block)
         
-        clean_block = clean_latex(block)
+        clean_block = clean_latex(block, target_dir=target_dir, bmp_selected_dir=bmp_selected_dir)
         if not clean_block:
             continue
             
@@ -133,6 +157,3 @@ def convert_tex_to_hp_text(input_path: str, output_path: str, max_cols: int = 22
         f.write("\n\n".join(processed_blocks))
         
     print(f"[INFO] Successfully converted {in_file.name} to {out_file.name}")
-
-if __name__ == "__main__":
-    convert_tex_to_hp_text("test/input/hp.tex", "test/output/hp.txt")

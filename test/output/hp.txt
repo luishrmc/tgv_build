@@ -1,1 +1,0 @@
-k[SUB]d[NORM] = (|E[SUB]A[NORM]|)/(Σ |E[SUB]k[NORM])
