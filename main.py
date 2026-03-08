@@ -11,6 +11,7 @@ from utils.constants import (
     DEFAULT_RETRIES,
 )
 
+from utils.utils import is_equal_bytes, print_file_bytes
 
 def main() -> None:
     # 1. Setup transport with your existing constants
@@ -49,4 +50,10 @@ def main() -> None:
         transport.close()
 
 if __name__ == "__main__":
-    main()
+    #main()
+    files = ['genT49Image.T49', 'testV2.T49']
+    #print_file_bytes(files)
+    is_equal = is_equal_bytes(files)
+    print(f"Files are {'identical' if is_equal else 'different'}")
+    if not is_equal:
+        print_file_bytes(files)

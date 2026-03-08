@@ -4,77 +4,189 @@ HP50g T49 Generator
 Generates .T49 files compatible with the TGV2 text viewer on the HP50g.
 It encapsulates text into an HP Library Data object (Lib 679) and handles
 the Saturn architecture's 5-nibble size encoding.
+
+Image Support:
+- Detects directives like: \\image{path/to/file.bmp}
+- Automatically converts images to 1-bit monochrome and packs them 
+  into the HP50g GROB binary format (1-byte row alignment, MSB first).
+- Supports independent object chaining (String -> GROB -> String).
 """
 
 from pathlib import Path
-from utils.charmap import HP_HEX_MAP
+import re
+from PIL import Image
 
+# Ensure this points to your charmap dictionary!
+from utils.charmap import HP_HEX_MAP
 class T49Generator:
     # Static HP/TGV2 Object Signatures
     HEADER = b"HPHP49-C"
     PREFIX = b"\x9d\x2d\x40\xa7\x02"
     POSTAMBLE = b"\x2b\x31\x20\xe9\x02\x4d\x01\x00\x3b\xdc\xb3\x12\x03"
 
+    IMAGE_DIRECTIVE_RE = re.compile(r"\\image\{([^}]+)\}")
+
     @staticmethod
     def _build_string_header(payload_len: int) -> bytes:
-        """Calculates and packs the HP String prolog and length."""
+        """Calculates and packs the HP String prolog and length with half-byte alignment."""
         size_nibbles = 5 + (2 * payload_len)
         
-        s0 = size_nibbles & 0xF
-        s1 = (size_nibbles >> 4) & 0xF
-        s2 = (size_nibbles >> 8) & 0xF
-        s3 = (size_nibbles >> 12) & 0xF
-        s4 = (size_nibbles >> 16) & 0xF
+        # HP Saturn 5-nibble overlap:
+        # Prolog 0x02A2C is exactly 5 nibbles (C, 2, A, 2, 0).
+        # Because it's an odd number, the size field starts in the upper half of 
+        # the 3rd byte. We use a nibble array to pack it perfectly.
+        nibbles = [
+            0xC, 0x2, 0xA, 0x2, 0x0, # Prolog \x02A2C
+            size_nibbles & 0xF,
+            (size_nibbles >> 4) & 0xF,
+            (size_nibbles >> 8) & 0xF,
+            (size_nibbles >> 12) & 0xF,
+            (size_nibbles >> 16) & 0xF
+        ]
         
-        byte0 = 0x2C
-        byte1 = 0x2A
-        byte2 = (s0 << 4) | 0x00
-        byte3 = (s2 << 4) | s1
-        byte4 = (s4 << 4) | s3
-        
-        return bytes([byte0, byte1, byte2, byte3, byte4])
+        header = bytearray()
+        for i in range(0, len(nibbles), 2):
+            header.append((nibbles[i+1] << 4) | nibbles[i])
+            
+        return bytes(header)
 
-    def format_text(self, text: str) -> bytes:
-        """Translates Unicode and tags into HP50g binary format."""
+    def _apply_text_formatting_tags(self, text: str) -> str:
+        """Translates inline formatting tags into TGV2 escape sequences."""
+        text = text.replace("\r", "")
         
-        # 1. Replace formatting tags with TGV2 escape sequences
-        # Note: Replace closing tags first so they don't get partially matched!
-        
-        # Toggles (Same code turns it ON and OFF)
-        text = text.replace("[/B]", "\x01B")    # Bold Toggle
-        text = text.replace("[B]", "\x01B")     
-        text = text.replace("[/INV]", "\x01V")  # Reverse Video Toggle
-        text = text.replace("[INV]", "\x01V")   
-        text = text.replace("[/I]", "\x01/")    # Italic Toggle
-        text = text.replace("[I]", "\x01/")     
-        text = text.replace("[/U]", "\x01U")    # Underline Toggle
-        text = text.replace("[U]", "\x01U")     
-        
-        # Absolute States
-        text = text.replace("[SUB]", "\x014")   # Subscript Mode
-        text = text.replace("[SUP]", "\x013")   # Superscript Mode
-        text = text.replace("[NORM]", "\x011")  # Normal Text Reset
-        
-        # 2. Map characters character-by-character
+        text = text.replace("[/B]", "\x01B")
+        text = text.replace("[B]", "\x01B")
+        text = text.replace("[/INV]", "\x01V")
+        text = text.replace("[INV]", "\x01V")
+        text = text.replace("[/I]", "\x01/")
+        text = text.replace("[I]", "\x01/")
+        text = text.replace("[/U]", "\x01U")
+        text = text.replace("[U]", "\x01U")
+
+        text = text.replace("[SUB]", "\x014")
+        text = text.replace("[SUP]", "\x013")
+        text = text.replace("[NORM]", "\x011")
+
+        return text
+
+    def _encode_text_chunk(self, text: str) -> bytes:
+        """Encodes a plain text chunk using the existing symbol map."""
+        text = self._apply_text_formatting_tags(text)
+
         output = bytearray()
-        i = 0
-        while i < len(text):
-            char = text[i]
+        for char in text:
             if char in HP_HEX_MAP:
                 output.extend(HP_HEX_MAP[char])
             else:
-                # Standard characters get encoded to Latin-1
-                output.extend(char.encode("latin-1", errors="replace"))
-            i += 1
-            
+                try:
+                    output.extend(char.encode("latin-1"))
+                except UnicodeEncodeError:
+                    print(f"[WARNING] Unmapped character ignored: {char}")
+                    output.extend(b"?")
+
         return bytes(output)
 
-    def generate_from_string(self, text: str) -> bytes:
-        """Compiles the text into a complete valid .T49 binary payload."""
-        payload = self.format_text(text)
-        string_header = self._build_string_header(len(payload))
+    def _build_image_object(self, image_ref: str, base_dir: Path) -> bytes:
+        """
+        Loads an image, converts it to 1-bit monochrome, and builds the 
+        dynamic HP50g GROB object (with 1-byte padded rows, MSB first).
+        """
+        image_path = Path(image_ref)
+        if not image_path.is_absolute():
+            image_path = (base_dir / image_path).resolve()
+
+        if not image_path.exists():
+            print(f"[ERROR] Image not found: {image_path}")
+            return b""
+            
+        img = Image.open(image_path).convert('1')
+        width, height = img.size
         
-        return self.HEADER + self.PREFIX + string_header + payload + self.POSTAMBLE
+        pixels = img.load() 
+        grob_data = bytearray()
+        
+        for y in range(height):
+            row_byte = 0
+            bit_idx = 0
+            for x in range(width):
+                pixel = pixels[x, y] # type: ignore
+                
+                # HP50g uses 1 for Black, 0 for White. (MSB First Encoding)
+                if pixel == 0:
+                    row_byte |= (1 << bit_idx) 
+                
+                bit_idx += 1
+                if bit_idx == 8:
+                    grob_data.append(row_byte)
+                    row_byte = 0
+                    bit_idx = 0
+            
+            if bit_idx > 0:
+                grob_data.append(row_byte)
+                
+        # Calculate Saturn 5-nibble sizes
+        grob_len_nibbles = len(grob_data) * 2 + 10 + 5
+        
+        # Safe strict packing for the complex 5-nibble Saturn overlapped sequence
+        nibbles = [
+            0xE, 0x1, 0xB, 0x2, 0x0, # Prolog \x02B1E
+            grob_len_nibbles & 0xF, (grob_len_nibbles >> 4) & 0xF, (grob_len_nibbles >> 8) & 0xF, (grob_len_nibbles >> 12) & 0xF, (grob_len_nibbles >> 16) & 0xF,
+            height & 0xF, (height >> 4) & 0xF, (height >> 8) & 0xF, (height >> 12) & 0xF, (height >> 16) & 0xF,
+            width & 0xF, (width >> 4) & 0xF, (width >> 8) & 0xF, (width >> 12) & 0xF, (width >> 16) & 0xF
+        ]
+        
+        header = bytearray()
+        for i in range(0, len(nibbles), 2):
+            header.append((nibbles[i+1] << 4) | nibbles[i])
+            
+        return bytes(header) + grob_data
+
+    def format_text(self, text: str, base_dir: Path | None = None) -> bytes:
+        """
+        Compiles the mixed text and image objects into a sequence of HP50g objects.
+        """
+        if base_dir is None:
+            base_dir = Path.cwd()
+
+        output = bytearray()
+        last_end = 0
+
+        for match in self.IMAGE_DIRECTIVE_RE.finditer(text):
+            start, end = match.span()
+            image_ref = match.group(1).strip()
+
+            # Extract text chunk before the image
+            text_chunk = text[last_end:start]
+            encoded_text = bytearray(self._encode_text_chunk(text_chunk))
+            
+            # The TGV Image Escape Sequence MUST be appended inside the preceding string object
+            encoded_text.extend(b"\x02\x01")
+            
+            # Wrap the string object and append it
+            output.extend(self._build_string_header(len(encoded_text)))
+            output.extend(encoded_text)
+
+            # Insert embedded image object (GROB) directly adjacent to the string
+            output.extend(self._build_image_object(image_ref, base_dir))
+            last_end = end
+
+        # Encode trailing text as a final independent String object
+        if last_end < len(text):
+            trailing = text[last_end:]
+            if trailing:
+                encoded_trailing = self._encode_text_chunk(trailing)
+                if encoded_trailing:
+                    output.extend(self._build_string_header(len(encoded_trailing)))
+                    output.extend(encoded_trailing)
+
+        return bytes(output)
+
+    def generate_from_string(self, text: str, base_dir: Path | None = None) -> bytes:
+        """Compiles mixed text/image content into a complete .T49 payload."""
+        payload = self.format_text(text, base_dir=base_dir)
+        
+        # Payload now manages its own object wrapping, so we just attach the outer Library bounds
+        return self.HEADER + self.PREFIX + payload + self.POSTAMBLE
 
     def generate_from_file(self, input_path: str, output_path: str) -> None:
         """Reads a text file and saves it as a .T49 file."""
@@ -85,15 +197,17 @@ class T49Generator:
         with open(path, "r", encoding="utf-8") as f:
             content = f.read()
 
-        t49_data = self.generate_from_string(content)
+        t49_data = self.generate_from_string(content, base_dir=path.parent)
 
         out_path = Path(output_path)
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+
         with open(out_path, "wb") as f:
             f.write(t49_data)
-        
+
         print(f"[INFO] Successfully generated T49: {out_path} ({len(t49_data)} bytes)")
 
 # --- Quick Test ---
 if __name__ == "__main__":
     gen = T49Generator()
-    gen.generate_from_file("test/input/testV1.txt", "test/output/testV1.T49")
+    gen.generate_from_file("test/input/testV2.txt", "test/output/testV2.T49")

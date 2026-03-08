@@ -1,0 +1,2 @@
+The smile:
+\image{img/smile.bmp}
