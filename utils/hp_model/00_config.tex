@@ -1,0 +1,53 @@
+% CONFIGURAÇÕES DE PACOTES
+% PACOTES
+%    .
+%    .
+%    .
+\usepackage[utf8]{inputenc}
+\usepackage[brazil]{babel}
+\usepackage{indentfirst}
+\usepackage{amsmath}
+\usepackage{amssymb}
+\usepackage{caption}
+\usepackage{subcaption}
+\usepackage{float}
+\usepackage{authblk}
+\usepackage{pifont}
+\usepackage{steinmetz}
+\usepackage{parskip}
+\usepackage{fancyhdr}
+\usepackage{vmargin}
+\usepackage{multirow}
+\usepackage{graphicx}
+\usepackage{minted}
+\usepackage[dvipsnames]{xcolor}
+\usepackage[colorlinks=true, allcolors=blue]{hyperref}
+\usepackage{booktabs}
+\usepackage{matlab-prettifier}
+
+\bibliographystyle{plain}
+
+
+% MODULARIZAÇÃO DE PARÂMETROS
+\title{Exercício 5}       % Titulo
+\author{Luis Henrique}                               % Autor
+\date{Abril 2025}                                      % Data
+\def\uname{Universidade Federal de Minas Gerais}    % Universidade
+\def\depart{Escola de Engenharia}                   % Departamento
+\def\materia{Conversão de Energia}  % Matéria
+\def\turma{Turma A}                                % Turma
+
+\makeatletter
+\let\thetitle\@title
+\let\theauthor\@author
+\let\thedate\@date
+\makeatother
+
+
+% CONFIGURAÇÕES DE PÁGINA
+\setmarginsrb{3 cm}{2.5 cm}{3 cm}{2.5 cm}{1 cm}{1.5 cm}{1 cm}{1.5 cm}
+\pagestyle{fancy}
+\fancyhf{}
+\rhead{\materia}
+\lhead{\thetitle}
+\cfoot{\thepage}
