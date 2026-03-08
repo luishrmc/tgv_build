@@ -146,54 +146,55 @@ class T49Generator:
         return bytes(header) + grob_data
 
     def format_text(self, text: str, base_dir: Path | None = None) -> bytes:
-        """
-        Compiles the mixed text and image objects into a sequence of HP50g objects.
-        TGV2 expects ONE Master String containing all text and escape markers, 
-        followed sequentially by all GROB objects.
-        """
-        if base_dir is None:
-            base_dir = Path.cwd()
-
-        text = text.strip()
-        
-        # We will separate the master string from the image data
-        master_string_data = bytearray()
-        grobs_data = bytearray()
-        
-        last_end = 0
-
-        for match in self.IMAGE_DIRECTIVE_RE.finditer(text):
-            start, end = match.span()
-            image_ref = match.group(1).strip()
-
-            # 1. Build the GROB image object first
-            grob_bytes = self._build_image_object(image_ref, base_dir)
+            """
+            Compiles the mixed text and image objects into a sequence of HP50g objects.
+            TGV2 expects ONE Master String containing all text and escape markers, 
+            followed sequentially by all GROB objects.
+            """
+            if base_dir is None:
+                base_dir = Path.cwd()
+    
+            text = text.strip()
             
-            # 2. Extract and encode the text chunk before this image
-            text_chunk = text[last_end:start]
-            master_string_data.extend(self._encode_text_chunk(text_chunk))
+            master_string_data = bytearray()
+            grobs_data = bytearray()
             
-            if grob_bytes:
-                # 3. Inject the Image Escape Sequence into the Master String
-                master_string_data.extend(b"\x02\x01")
-                # 4. Queue the GROB data to be appended at the end of the file
-                grobs_data.extend(grob_bytes)
+            last_end = 0
+            image_index = 1  # TGV2 requires a 1-based index for embedded images
+    
+            for match in self.IMAGE_DIRECTIVE_RE.finditer(text):
+                start, end = match.span()
+                image_ref = match.group(1).strip()
+    
+                # 1. Extract and encode the text chunk before this image
+                text_chunk = text[last_end:start]
+                master_string_data.extend(self._encode_text_chunk(text_chunk))
                 
-            last_end = end
-
-        # 5. Encode any trailing text after the last image
-        if last_end < len(text):
-            trailing = text[last_end:]
-            if trailing:
-                master_string_data.extend(self._encode_text_chunk(trailing))
-
-        # 6. Assemble the final payload: [String Header] + [Master String] + [All GROBs]
-        output = bytearray()
-        output.extend(self._build_string_header(len(master_string_data)))
-        output.extend(master_string_data)
-        output.extend(grobs_data)
-
-        return bytes(output)
+                # 2. Build the GROB image object
+                grob_bytes = self._build_image_object(image_ref, base_dir)
+                
+                if grob_bytes:
+                    # 3. Inject the Image Escape Sequence (\x02 + dynamic index)
+                    master_string_data.extend(b"\x02" + bytes([image_index]))
+                    # 4. Queue the GROB data to be appended at the end of the file
+                    grobs_data.extend(grob_bytes)
+                    image_index += 1
+                    
+                last_end = end
+    
+            # 5. Encode any trailing text after the last image
+            if last_end < len(text):
+                trailing = text[last_end:]
+                if trailing:
+                    master_string_data.extend(self._encode_text_chunk(trailing))
+    
+            # 6. Assemble the final payload: [String Header] + [Master String] + [All GROBs]
+            output = bytearray()
+            output.extend(self._build_string_header(len(master_string_data)))
+            output.extend(master_string_data)
+            output.extend(grobs_data)
+    
+            return bytes(output)
 
     def generate_from_string(self, text: str, base_dir: Path | None = None) -> bytes:
         """Compiles mixed text/image content into a complete .T49 payload."""
