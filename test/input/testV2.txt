@@ -4,6 +4,8 @@ The star:
 \image{img/star.bmp}
 The blackout:
 \image{img/blackout.bmp}
-The blackout:
+The test:
 \image{img/test.bmp}
+The test2:
+\image{img/test2.bmp}
 END
