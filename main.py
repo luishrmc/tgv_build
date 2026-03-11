@@ -1,7 +1,8 @@
 import argparse
-import re
+import shutil
 from pathlib import Path
 
+from hp50g.inject_vars import load_variables, inject_variables
 from hp50g.latex2txt import convert_tex_to_hp_text
 from hp50g.genT49 import T49Generator
 from hp50g.genBMP_model_0 import DiagramOptimizer
@@ -10,11 +11,14 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Generate HP50g .T49 files from LaTeX and manage images.")
     
     parser.add_argument("target_dir", type=str, help="Path to the directory containing the hp.tex file and img/ folder.")
+    parser.add_argument("--inject-vars", action="store_true", help="Inject variables from the data file into the target file.")
     parser.add_argument("--gen-imgs", action="store_true", help="Generate optimized BMP variations for all images.")
     parser.add_argument("--gen-text", action="store_true", help="Generate the formatted hp.txt from the hp.tex source.")
     parser.add_argument("--gen-t49", action="store_true", help="Generate the .T49 binary from the hp.txt source.")
-    parser.add_argument("--gen-all", action="store_true", help="Generate both .txt and .T49 in one step.")
+    parser.add_argument("--gen-all", action="store_true", help="Generate everything in one step.")
+    
     parser.add_argument("--tex_file", type=str, default="hp.tex", help="Name of the input LaTeX file (default: hp.tex)")
+    parser.add_argument("--data_file", type=str, default="4-data.tex", help="Name of the data file with variables (default: 4-data.tex)")
     parser.add_argument("--bmp_options_dir", type=str, default="img/bmp_options", help="Relative path to generate options")
     parser.add_argument("--bmp_selected_dir", type=str, default="img/bmp_images", help="Relative path to selected BMPs")
 
@@ -23,12 +27,15 @@ def main() -> None:
     # Base Paths
     target_path = Path(args.target_dir).resolve()
     tex_path = target_path / args.tex_file
+    data_path = target_path / args.data_file
+    mapped_tex_path = target_path / f"{tex_path.stem}_mapped{tex_path.suffix}"
     
     # --- NEW OUTPUT DIRECTORY ---
     # Final production files go into the /HP folder
     hp_output_dir = target_path / "HP"
     hp_output_dir.mkdir(parents=True, exist_ok=True)
     
+    # We define txt and t49 paths later, in case tex_path gets updated by variable injection
     txt_path = hp_output_dir / f"{tex_path.stem}.txt"
     t49_path = hp_output_dir / f"{tex_path.stem}.T49"
 
@@ -42,8 +49,39 @@ def main() -> None:
 
     print(f"[INFO] Processing project directory: {target_path}")
 
+    # --- VARIABLE INJECTION ---
+    if args.inject_vars or args.gen_all:
+        if data_path.exists():
+            print(f"[INFO] Loading variables from {data_path.name}...")
+            extracted_vars = load_variables(data_path)
+            
+            if extracted_vars:
+                print(f"[INFO] Injecting variables into {tex_path.name}...")
+                inject_variables(tex_path, mapped_tex_path, extracted_vars)
+                
+                # Copy the original hp.tex to the HP folder as a backup (hp_org.tex)
+                backup_path = hp_output_dir / f"{tex_path.stem}_org{tex_path.suffix}"
+                shutil.copy2(tex_path, backup_path)
+                print(f"[INFO] Backed up original {tex_path.name} to HP/{backup_path.name}")
+                
+                # Rename hp_mapped.tex to hp.tex (overwriting the original)
+                mapped_tex_path.replace(tex_path)
+                print(f"[INFO] Replaced {tex_path.name} with the mapped output.")
+                
+                # The paths remain the same because tex_path is still "hp.tex"
+                txt_path = hp_output_dir / f"{tex_path.stem}.txt"
+                t49_path = hp_output_dir / f"{tex_path.stem}.T49"
+            else:
+                print(f"[WARNING] No variables were extracted from {data_path.name}.")
+        else:
+            if args.inject_vars:
+                print(f"[ERROR] Data file not found: {data_path}")
+                return
+            else:
+                print(f"[INFO] Skipping variable injection: {data_path.name} not found.")
+
     # --- IMAGE GENERATION ---
-    if args.gen_imgs:
+    if args.gen_imgs or args.gen_all:
         if img_src_path.exists() and img_src_path.is_dir():
             print(f"[INFO] Scanning for source images in: {img_src_path}")
             supported_exts = {".png", ".jpg", ".jpeg", ".bmp"}

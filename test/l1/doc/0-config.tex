@@ -1,0 +1,97 @@
+% ==========================================================
+% 00_config.tex
+% Arquivo central de configuração do template LaTeX
+% Organiza pacotes, metadados do documento e layout da página.
+% ==========================================================
+
+% ----------------------------------------------------------
+% IDIOMA, ENCODIFICAÇÃO E FORMATAÇÃO BÁSICA DO TEXTO
+% ----------------------------------------------------------
+\usepackage[utf8]{inputenc}   % Permite escrever caracteres acentuados diretamente no arquivo.
+\usepackage[brazil]{babel}    % Ajusta hifenização, nomes automáticos e convenções para português do Brasil.
+\usepackage{indentfirst}      % Indenta o primeiro parágrafo de cada seção.
+\usepackage{parskip}          % Adiciona espaçamento entre parágrafos para melhorar a legibilidade.
+
+% ----------------------------------------------------------
+% MATEMÁTICA, SÍMBOLOS E NOTAÇÃO TÉCNICA
+% ----------------------------------------------------------
+\usepackage{amsmath}          % Ambientes e comandos avançados para fórmulas matemáticas.
+\usepackage{amssymb}          % Conjunto ampliado de símbolos matemáticos.
+\usepackage{steinmetz}        % Facilita a escrita de notação fasorial e ângulos, útil em elétrica.
+\usepackage{pifont}           % Disponibiliza símbolos extras, como marcas, setas e ícones simples.
+
+% ----------------------------------------------------------
+% FIGURAS, LEGENDAS E ELEMENTOS FLUTUANTES
+% ----------------------------------------------------------
+\usepackage{graphicx}         % Permite inserir imagens no documento.
+\usepackage{caption}          % Personaliza legendas de figuras e tabelas.
+\usepackage{subcaption}       % Permite criar subfiguras e sublegendas.
+\usepackage{float}            % Oferece maior controle sobre a posição de figuras e tabelas.
+
+% ----------------------------------------------------------
+% TABELAS E ESTRUTURA TABULAR
+% ----------------------------------------------------------
+\usepackage{booktabs}         % Melhora a qualidade visual de tabelas com regras horizontais adequadas.
+\usepackage{multirow}         % Permite mesclar várias linhas em uma mesma célula de tabela.
+
+% ----------------------------------------------------------
+% AUTORIA E INFORMAÇÕES DE CAPA
+% ----------------------------------------------------------
+\usepackage{authblk}          % Facilita a organização de autores e afiliações em documentos acadêmicos.
+
+% ----------------------------------------------------------
+% CÓDIGO-FONTE E DESTAQUE DE SINTAXE
+% ----------------------------------------------------------
+\usepackage[dvipsnames]{xcolor} % Define cores adicionais, úteis em links, código e elementos visuais.
+\usepackage{minted}             % Formatação de código com destaque de sintaxe via Pygments.
+                                 % Observação: exige compilação com a opção -shell-escape.
+\usepackage{matlab-prettifier}  % Melhora a exibição de trechos de código MATLAB.
+
+% ----------------------------------------------------------
+% HIPERLINKS E NAVEGAÇÃO NO PDF
+% ----------------------------------------------------------
+\usepackage[colorlinks=true, allcolors=blue]{hyperref} % Cria links clicáveis no PDF, como sumário e referências.
+
+% ----------------------------------------------------------
+% CABEÇALHO, RODAPÉ E DIMENSÕES DA PÁGINA
+% ----------------------------------------------------------
+\usepackage{fancyhdr}         % Personaliza cabeçalhos e rodapés.
+\usepackage{vmargin}          % Define margens da página de forma direta.
+
+% ----------------------------------------------------------
+% ESTILO DA BIBLIOGRAFIA
+% ----------------------------------------------------------
+\bibliographystyle{plain}     % Define o estilo bibliográfico padrão simples.
+
+
+% ==========================================================
+% METADADOS E VARIÁVEIS DO DOCUMENTO
+% ==========================================================
+\title{Exercício 1}                         % Título principal do documento.
+\author{Luis Henrique Ribeiro Maciel}       % Nome do autor.
+\date{Março 2026}                           % Data exibida na capa.
+
+\def\uname{Universidade Federal de Minas Gerais} % Nome da universidade.
+\def\depart{Escola de Engenharia}                % Unidade ou departamento.
+\def\materia{Conversão de Energia}               % Disciplina.
+\def\turma{Turma A}                              % Turma.
+
+% Salva título, autor e data em comandos reutilizáveis.
+\makeatletter
+\let\thetitle\@title
+\let\theauthor\@author
+\let\thedate\@date
+\makeatother
+
+
+% ==========================================================
+% CONFIGURAÇÕES DE LAYOUT DA PÁGINA
+% ==========================================================
+\setmarginsrb{3 cm}{2.5 cm}{3 cm}{2.5 cm}{1 cm}{1.5 cm}{1 cm}{1.5 cm}
+% Parâmetros: esquerda, superior, direita, inferior, headheight, headsep, footheight, footskip.
+
+\pagestyle{fancy}
+\fancyhf{}              % Limpa cabeçalho e rodapé padrão.
+\rhead{\materia}       % Cabeçalho à direita: nome da disciplina.
+\lhead{\thetitle}      % Cabeçalho à esquerda: título do documento.
+\cfoot{\thepage}       % Rodapé central: número da página.

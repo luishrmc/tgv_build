@@ -1,0 +1,85 @@
+∈clude{data}
+Desenvolvimento
+
+Com base nos
+parametros geometricos
+da figura, define-se
+que:
+
+H[SUB]max[NORM] = frac{NI}{2π·
+r[SUB]in[NORM]} = (300· 5)/(2π·
+0.150) = 1591.549 A/m
+
+B[SUB]max[NORM] = μ[SUB]0[NORM]· H[SUB]max[NORM] =
+4π·10[SUP]-7[NORM]· 1591.549 =
+2.000·10[SUP]-3[NORM] T
+
+H[SUB]min[NORM] = frac{NI}{2π·
+r[SUB]out[NORM]} = (300· 5)/(2π·
+0.300) = 795.775 A/m
+
+B[SUB]min[NORM] = μ[SUB]0[NORM]· H[SUB]min[NORM] =
+4π·10[SUP]-7[NORM]· 795.775 =
+1.000·10[SUP]-3[NORM] T
+
+H[SUB]med[NORM] = frac{NI}{2π·
+r[SUB]med[NORM]} = (300· 5)/(2π·
+0.225) = 1061.033 A/m
+
+B[SUB]med[NORM] = μ[SUB]0[NORM]· H[SUB]med[NORM] =
+4π·10[SUP]-7[NORM]· 1061.033 =
+1.333·10[SUP]-3[NORM] T
+
+Φ[SUB]med[NORM] = B[SUB]med[NORM]· A[SUB]sec[NORM] =
+1.333·10[SUP]-3[NORM]· 2.250·10[SUP]-2[NORM]
+= 3.000·10[SUP]-5[NORM] Wb
+
+λ = N· Φ[SUB]m[NORM] = 300·
+3.000·10[SUP]-5[NORM] =
+9.000·10[SUP]-3[NORM] Wb
+
+L = (λ)/(I) =
+frac{9.000·10[SUP]-3[NORM]}{5} =
+1.800·10[SUP]-3[NORM] H
+
+R = N[SUP]2[NORM] / L =
+frac{300[SUP]2[NORM]}{1.800·10[SUP]-3[NORM]}
+= 5.000·10[SUP]7[NORM] A/Wb
+
+L[SUB]min[NORM] = 0.95· L =
+1.710·10[SUP]-3[NORM] H
+
+N[SUB]min[NORM] = √{L[SUB]min[NORM]· R} =
+√{1.710·10[SUP]-3[NORM] ·
+5.000·10[SUP]7[NORM]} = 292.404 ≈
+293 espiras
+
+L[SUB]max[NORM] = 1.05· L =
+1.890·10[SUP]-3[NORM] H
+
+N[SUB]max[NORM] = √{L[SUB]max[NORM]· R} =
+√{1.890·10[SUP]-3[NORM] ·
+5.000·10[SUP]7[NORM]} = 307.409 ≈
+307 espiras
+
+e = L· (di)/(dt) =
+1.800·10[SUP]-3[NORM]· 5.000·10[SUP]3[NORM]
+= 9.000 V
+
+R = ρ·
+frac{l[SUB]fio[NORM]}{A[SUB]fio[NORM]} =
+0.654 Ω
+
+L = 1.800·10[SUP]-3[NORM] H
+
+F = NI = 1500.000 A
+
+R = (N[SUP]2[NORM])/(L) =
+5.000·10[SUP]7[NORM] A/Wb
+
+Φ = (F)/(R) =
+3.000·10[SUP]-5[NORM] Wb
+
+\image{circ_eq_09_fullframe_margin.bmp}
+Circuitos equivalentes
+eletrico e magnetico.

@@ -1,0 +1,91 @@
+\include{data}
+\section{Desenvolvimento}
+
+Com base nos parâmetros geométricos da figura, define-se que:
+
+\[
+    H_{max} = \frac{NI}{2\pi\cdot r_{in}} = \frac{300\cdot 5}{2\pi\cdot 0.150} = 1591.549~A/m
+\]
+
+\[
+    B_{max} = \mu_0\cdot H_{max} = 4\pi\cdot10^{-7}\cdot 1591.549 = 2.000\cdot10^{-3}~T
+\]
+
+\[
+    H_{min} = \frac{NI}{2\pi\cdot r_{out}} = \frac{300\cdot 5}{2\pi\cdot 0.300} = 795.775~A/m
+\]
+
+\[
+    B_{min} = \mu_0\cdot H_{min} = 4\pi\cdot10^{-7}\cdot 795.775 = 1.000\cdot10^{-3}~T
+\]
+
+\[
+    H_{med} = \frac{NI}{2\pi\cdot r_{med}} = \frac{300\cdot 5}{2\pi\cdot 0.225} = 1061.033~A/m
+\]
+
+\[
+    B_{med} = \mu_0\cdot H_{med} = 4\pi\cdot10^{-7}\cdot 1061.033 = 1.333\cdot10^{-3}~T
+\]
+
+\[
+    \Phi_{med} = B_{med}\cdot A_{sec} = 1.333\cdot10^{-3}\cdot 2.250\cdot10^{-2} = 3.000\cdot10^{-5}~Wb
+\]
+
+\[
+    \lambda = N\cdot \Phi_{m} = 300\cdot 3.000\cdot10^{-5} = 9.000\cdot10^{-3}~Wb
+\]
+
+\[
+    L = \frac{\lambda}{I} = \frac{9.000\cdot10^{-3}}{5} = 1.800\cdot10^{-3}~H
+\]
+
+\[
+   \mathcal{R} = N^2 / L = \frac{300^2}{1.800\cdot10^{-3}} = 5.000\cdot10^{7}~A/Wb
+\]
+
+\[
+    L_{min} = 0.95\cdot L = 1.710\cdot10^{-3}~H
+\]
+
+\[
+    N_{min} = \sqrt{L_{min}\cdot \mathcal{R}} = \sqrt{1.710\cdot10^{-3} \cdot 5.000\cdot10^{7}} = 292.404 \approx 293~espiras
+\]
+
+\[
+    L_{max} = 1.05\cdot L = 1.890\cdot10^{-3}~H
+\]
+
+\[
+    N_{max} = \sqrt{L_{max}\cdot \mathcal{R}} = \sqrt{1.890\cdot10^{-3} \cdot 5.000\cdot10^{7}} = 307.409 \approx 307~espiras
+\]
+
+\[
+    e = L\cdot \frac{di}{dt} = 1.800\cdot10^{-3}\cdot 5.000\cdot10^{3} = 9.000~V
+\]
+
+\[
+    R = \rho\cdot \frac{l_{fio}}{A_{fio}} = 0.654~\Omega
+\]
+
+\[
+    L = 1.800\cdot10^{-3}~H
+\]
+
+\[
+    \mathcal{F} = NI = 1500.000~A
+\]
+
+\[
+    \mathcal{R} = \frac{N^2}{L} = 5.000\cdot10^{7}~A/Wb
+\]
+
+\[
+    \Phi = \frac{\mathcal{F}}{\mathcal{R}} = 3.000\cdot10^{-5}~Wb
+\]
+
+\begin{figure}[h]
+    \centering
+    \includegraphics[width=\textwidth]{img/circ_eq.png}
+    \caption{Circuitos equivalentes elétrico e magnético.}
+    \label{fig:resumo_equivalentes}
+\end{figure}
