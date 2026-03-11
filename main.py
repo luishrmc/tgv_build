@@ -1,3 +1,40 @@
+"""
+HP50g TGV Project Builder
+=========================
+An automated pipeline to convert LaTeX sources into optimized .T49 binaries 
+for the TGV document viewer on the HP50g graphing calculator.
+
+The pipeline operates in four distinct stages:
+
+1. VARIABLE INJECTION (inject_vars.py):
+   Scans a data file (default: 4-data.tex) for \newcommand definitions and 
+   injects those values into the main source. This allows for dynamic 
+   content updates without manual search-and-replace.
+
+2. IMAGE OPTIMIZATION (genBMP_model_0.py):
+   Processes source images (PNG/JPG) into multiple monochrome BMP variants. 
+   This generates a 'buffet' of options (different thresholds, dithering, 
+   and thickening) so the user can select the most legible version for 
+   the calculator's 131x80 display.
+
+3. TEXT TRANSFORMATION (latex2txt.py):
+   Parses the (mapped) LaTeX source into HP-friendly plain text. It handles 
+   math character mapping (via charmap.py), converts complex structures 
+   like frac and sqrt into readable text approximations, and applies 
+   smart word-wrapping for the narrow 22-column TGV screen.
+
+4. BINARY PACKAGING (genT49.py):
+   Encodes the final text and selected image GROBs (Graphics Objects) into 
+   the proprietary HP HPHP49-C binary format, including the specific 
+   headers and postambles required for TGV compatibility.
+
+USAGE:
+    python main.py "path/to/project" --gen-imgs <- After placing source images in img/
+    python main.py "path/to/project" --gen-text <- After selecting the best BMP variants in img/bmp_images/
+    python main.py "path/to/project" --gen-t49
+    python main.py "path/to/project" --gen-all
+"""
+
 import argparse
 import shutil
 from pathlib import Path
