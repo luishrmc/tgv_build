@@ -196,16 +196,24 @@ def clean_latex_fragment(
     for bad_char, good_char in accent_replacements.items():
         text = text.replace(bad_char, good_char)
 
-    while re.search(r'\\frac\{([^{}]+)\}\{([^{}]+)\}', text):
-        text = re.sub(r'\\frac\{([^{}]+)\}\{([^{}]+)\}', r'(\1)/(\2)', text)
-
-    while re.search(r'\\sqrt\{([^{}]+)\}', text):
-        text = re.sub(r'\\sqrt\{([^{}]+)\}', r'sqrt(\1)', text)
-
+    # --- PROCESS SUBSCRIPTS FIRST ---
+    # Processing these before fractions removes curly braces inside variables (e.g. 10^{-3})
+    # allowing the \frac and \sqrt pattern matching below to work perfectly.
     text = re.sub(r'_\{([^}]+)\}', r'[SUB]\1[NORM]', text)
     text = re.sub(r'_([a-zA-Z0-9])', r'[SUB]\1[NORM]', text)
     text = re.sub(r'\^\{([^}]+)\}', r'[SUP]\1[NORM]', text)
     text = re.sub(r'\^([a-zA-Z0-9])', r'[SUP]\1[NORM]', text)
+
+    # --- PROCESS FRACTIONS ---
+    # Upgraded regex: (?:[^{}]|\{[^{}]*\})* allows matching up to one level of nested {}
+    frac_pattern = r'\\frac\{((?:[^{}]|\{[^{}]*\})*)\}\{((?:[^{}]|\{[^{}]*\})*)\}'
+    while re.search(frac_pattern, text):
+        text = re.sub(frac_pattern, r'(\1)/(\2)', text)
+
+    # --- PROCESS SQUARE ROOTS ---
+    sqrt_pattern = r'\\sqrt\{((?:[^{}]|\{[^{}]*\})*)\}'
+    while re.search(sqrt_pattern, text):
+        text = re.sub(sqrt_pattern, r'√(\1)', text)
 
     for cmd in sorted(LATEX_TO_CHAR_MAP.keys(), key=len, reverse=True):
         text = text.replace(cmd, LATEX_TO_CHAR_MAP[cmd])
