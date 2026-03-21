@@ -24,7 +24,7 @@ from pathlib import Path
 def load_variables(data_file_path: Path) -> dict:
     """
     STEP 1: EXTRACTION
-    Reads a 'data' LaTeX file and finds all instances of \newcommand{\Name}{Value}.
+    Reads a 'data' LaTeX file and finds all instances of \newcommand{\\Name}{Value}.
     """
     variables = {}
     
